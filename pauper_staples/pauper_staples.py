@@ -6,7 +6,8 @@ Pipeline:
      (https://www.mtggoldfish.com/format-staples/pauper/).
   2. Look up every printing of every staple on the Scryfall API.
   3. Write one CSV per category (a row per card printing, priced in USD),
-     a card-level summary CSV, and a combined .xlsx workbook.
+     a card-level summary CSV, and two .xlsx workbooks: one organised by
+     staples category, one with a tab per MTG set.
 
 Usage:
     python3 pauper_staples.py [--outdir out] [--cache-dir .cache] [--refresh]
@@ -27,6 +28,8 @@ from dataclasses import dataclass, field
 from datetime import date
 
 import requests
+
+import by_set
 
 GOLDFISH_BASE = "https://www.mtggoldfish.com"
 STAPLES_URL = f"{GOLDFISH_BASE}/format-staples/pauper"
@@ -433,6 +436,9 @@ def main():
     ap.add_argument("--refresh", action="store_true", help="ignore cached responses")
     ap.add_argument("--basic-land-printings", type=int, default=15,
                     help="cheapest N printings to keep for basic lands (0 = all)")
+    ap.add_argument("--min-cards-per-set", type=int, default=3,
+                    help="a set needs this many staples to get its own tab "
+                         "(1 = a tab for every set; the rest share 'Other Sets')")
     args = ap.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)
@@ -465,8 +471,17 @@ def main():
     write_csv(os.path.join(args.outdir, "pauper_staples_summary.csv"),
               SUMMARY_HEADER, all_summary)
     sheets = {"Summary": (SUMMARY_HEADER, all_summary), **sheets}
-    write_xlsx(os.path.join(args.outdir, "pauper_staples.xlsx"), sheets,
-               date.today().isoformat())
+    generated_on = date.today().isoformat()
+    write_xlsx(os.path.join(args.outdir, "pauper_staples.xlsx"), sheets, generated_on)
+
+    by_set_path = os.path.join(args.outdir, "pauper_staples_by_set.xlsx")
+    ranked, sets, tabbed, tail = by_set.write_by_set_workbook(
+        by_set_path, categories, cards, generated_on, args.min_cards_per_set)
+    by_set.write_by_set_csv(
+        os.path.join(args.outdir, "pauper_staples_by_set.csv"), sets)
+    print(f"  wrote {by_set_path} ({len(ranked)} staples across {len(sets)} sets; "
+          f"{tabbed} set tabs, {tail} sets on 'Other Sets')")
+    print("  wrote " + os.path.join(args.outdir, "pauper_staples_by_set.csv"))
 
 
 if __name__ == "__main__":
